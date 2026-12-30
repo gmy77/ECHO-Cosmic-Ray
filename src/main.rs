@@ -7,6 +7,7 @@ mod atlas_draw;
 mod atlas_ui;
 mod charts;
 mod model;
+mod origins;
 mod state;
 
 use alerts::{Condition, History, Settings, Severity, Watch};
@@ -28,6 +29,12 @@ pub(crate) const VIOLET: Color = Color::rgb(167, 139, 250);
 pub(crate) const GREEN: Color = Color::rgb(52, 211, 153);
 pub(crate) const ROSE: Color = Color::rgb(248, 113, 113);
 pub(crate) const SLATE: Color = Color::rgb(100, 116, 139);
+// Identità delle stazioni: stessi colori in ogni confronto NMDB.
+pub(crate) const OULU_COLOR: Color = CYAN;
+pub(crate) const ROME_COLOR: Color = AMBER;
+const POLAR_COLOR: Color = CYAN;
+const EQUATOR_COLOR: Color = VIOLET;
+const GROUND_COLOR: Color = Color::rgb(190, 204, 220);
 
 const APP_ICO: &[u8] = include_bytes!("../assets/app.ico");
 pub(crate) const WORLD_MAP: &[u8] = include_bytes!("../assets/worldmap.png");
@@ -97,6 +104,7 @@ pub(crate) fn it_signed(value: f64, decimals: usize) -> String {
 enum Page {
     Dashboard,
     Atlas,
+    Origins,
 }
 
 struct Dashboard {
@@ -282,7 +290,7 @@ impl Component for Dashboard {
     }
 
     fn view(&self, _input: &(), context: &mut ViewContext<Self>) -> View {
-        context.window_title("ECHO Cosmic Ray · radiazione cosmica e meteo spaziale");
+        context.window_title(concat!("ECHO Cosmic Ray v", env!("CARGO_PKG_VERSION"), " · radiazione cosmica e meteo spaziale"));
         context.window_visuals(
             WindowVisuals::new()
                 .client_size(1600.0, 900.0)
@@ -300,6 +308,7 @@ impl Component for Dashboard {
         let body: View = match self.page {
             Page::Dashboard => self.dashboard_page(context),
             Page::Atlas => self.atlas_page(context),
+            Page::Origins => origins::page(&self.data, self.now),
         };
         let content = StackPanel::new()
             .spacing(16.0)
@@ -334,13 +343,20 @@ impl Dashboard {
             }
             button.content(label.to_string())
         };
-        StackPanel::new()
+        let tabs = StackPanel::new()
             .orientation(Orientation::Horizontal)
             .spacing(8.0)
             .children((
                 tab("Dashboard", Page::Dashboard),
                 tab("Atlante dei raggi cosmici", Page::Atlas),
-            ))
+                tab("Origine delle particelle", Page::Origins),
+            ));
+        Grid::new().columns([GridLength::STAR, GridLength::Auto]).children((
+            tabs,
+            cell_v(1, TextBlock::new()
+                .text(concat!("ECHO Cosmic Ray  ·  v", env!("CARGO_PKG_VERSION")))
+                .font_size(12.0).font_weight(FontWeight::SEMI_BOLD).foreground(SOFT).into()),
+        ))
     }
 
     fn dashboard_page(&self, context: &mut ViewContext<Self>) -> View {
@@ -703,6 +719,7 @@ impl Dashboard {
         let rome = self.data.short_variation(true);
         let end = oulu.last().map(|p| p.0).unwrap_or(self.now);
         let t0 = end - 24 * 3600;
+        let differential = self.gcr_differential(&oulu, &rome, t0, end);
         let to_h = |s: &[(i64, f64)]| -> Vec<(f64, f64)> {
             s.iter()
                 .filter(|p| p.0 >= t0 - 1800)
@@ -753,7 +770,7 @@ impl Dashboard {
             let last = smooth.last().copied().unwrap_or((0.0, 0.0));
             let mut plot_series = Vec::new();
             if rome.len() > 1 {
-                plot_series.push(Series { points: rome, color: AMBER, thickness: 1.7, max_gap: 0.3 });
+                plot_series.push(Series { points: rome, color: ROME_COLOR, thickness: 2.0, max_gap: 0.3 });
             }
             plot_series.push(Series {
                 points: raw,
@@ -761,12 +778,12 @@ impl Dashboard {
                 thickness: 0.7,
                 max_gap: 0.25,
             });
-            plot_series.push(Series { points: smooth, color: CYAN, thickness: 2.2, max_gap: 0.3 });
+            plot_series.push(Series { points: smooth, color: OULU_COLOR, thickness: 2.2, max_gap: 0.3 });
             (
                 Axis::linear(0.0, 24.0, xticks),
                 Axis::linear(lo, hi, ticks),
                 plot_series,
-                vec![Marker { x: last.0, y: last.1, color: CYAN, label: format!("Oulu {} %", it_signed(last.1, 2)) }],
+                vec![Marker { x: last.0, y: last.1, color: OULU_COLOR, label: format!("Oulu {} %", it_signed(last.1, 2)) }],
             )
         };
 
@@ -774,8 +791,8 @@ impl Dashboard {
             .orientation(Orientation::Horizontal)
             .spacing(16.0)
             .children((
-                legend_item(CYAN, "Oulu · 0,8 GV · al minuto + media 30 min"),
-                legend_item(AMBER, "Roma · 6,2 GV · media 30 min"),
+                legend_item(OULU_COLOR, "Oulu · 0,8 GV · al minuto + media 30 min"),
+                legend_item(ROME_COLOR, "Roma · 6,2 GV · media 30 min"),
                 TextBlock::new().text("ore UTC").font_size(10.0).foreground(SLATE),
             ));
 
@@ -787,7 +804,53 @@ impl Dashboard {
                 .font_size(10.5)
                 .foreground(MUTED)
                 .text_wrapping(TextWrapping::Wrap),
+            differential,
         ))
+    }
+
+    /// Confronto sincrono: differenziale tra le variazioni normalizzate, in punti percentuali.
+    fn gcr_differential(&self, oulu: &[(i64, f64)], rome: &[(i64, f64)], t0: i64, end: i64) -> View {
+        let bins = state::paired_half_hours(oulu, rome, t0, end);
+        let points: Vec<_> = bins.iter().map(|&(t, o, r)| ((t - t0) as f64 / 3600.0, o - r)).collect();
+        let max_abs = points.iter().map(|p| p.1.abs()).fold(0.0_f64, f64::max);
+        let bound = ((max_abs * 1.1 * 2.0).ceil() / 2.0).max(0.5);
+        let latest = points.last().map(|p| format!("{} pp", it_signed(p.1, 2))).unwrap_or_else(|| "—".into());
+        let corr = state::paired_correlation(&bins).map(|r| it_signed(r, 2)).unwrap_or_else(|| "—".into());
+        let full = (end.div_euclid(1800) - (t0 + 1799).div_euclid(1800)).max(0);
+        let latest_time = bins.last().map(|b| format!("Ultimo intervallo: {}–{} UTC", api::hhmm(b.0 - 900), api::hhmm(b.0 + 900)))
+            .unwrap_or_else(|| "Nessun intervallo comune valido".into());
+        let ticks = (0..=4).map(|i| {
+            let h = i as f64 * 6.0;
+            (h, api::hhmm(t0 + (h * 3600.0) as i64))
+        }).collect();
+        let chart = if points.len() >= 2 {
+            scaled(charts::plot(872.0, 130.0,
+                Axis::linear(0.0, 24.0, ticks),
+                Axis::linear(-bound, bound, vec![(-bound, it_signed(-bound, 1)), (0.0, "0".into()), (bound, it_signed(bound, 1))]),
+                vec![Series { points, color: VIOLET, thickness: 2.2, max_gap: 0.75 }], vec![], true))
+        } else {
+            TextBlock::new().text("In attesa di misure comuni sufficienti per il grafico.")
+                .font_size(12.0).foreground(MUTED).into()
+        };
+        let base_label = if self.data.oulu_month.len() >= 48 && self.data.rome_month.len() >= 48 {
+            "Basi: serie mensili delle due stazioni."
+        } else { "Basi: almeno un riferimento provvisorio dai dati al minuto." };
+        Border::new().background(Color::rgb(18, 24, 37)).border_brush(Color::rgb(43, 48, 73))
+            .border_thickness(Thickness::uniform(1.0)).corner_radius(8.0).padding(Thickness::uniform(10.0))
+            .content(StackPanel::new().spacing(6.0).children((
+                Grid::new().columns([GridLength::STAR, GridLength::Auto]).children((
+                    TextBlock::new().text("DIFFERENZIALE OULU − ROMA · 30 MIN").font_size(11.0).font_weight(FontWeight::SEMI_BOLD).foreground(VIOLET),
+                    cell_v(1, TextBlock::new().text(latest_time).font_size(10.5).foreground(SOFT).into()),
+                )),
+                Grid::new().columns([GridLength::STAR, GridLength::STAR, GridLength::STAR]).column_spacing(10.0).children((
+                    cell(0, stat("ULTIMO SCARTO", latest, VIOLET)),
+                    cell(1, stat("CORRELAZIONE r", corr, SOFT)),
+                    cell(2, stat("INTERVALLI COMUNI", format!("{} / {full}", bins.len()), GREEN)),
+                )),
+                chart,
+                TextBlock::new().text(format!("Sopra zero: variazione maggiore a Oulu; sotto: maggiore a Roma. r da −1 (opposta) a +1 (concorde), descrittiva. Almeno 20 minuti comuni per intervallo; pp = punti percentuali. {base_label}"))
+                    .font_size(10.5).foreground(SOFT).text_wrapping(TextWrapping::Wrap),
+            )))
     }
 
     fn solar_panel(&self, context: &mut ViewContext<Self>) -> View {
@@ -1073,17 +1136,17 @@ impl Dashboard {
                 .collect();
             let mut series = Vec::new();
             if rome.len() > 1 {
-                series.push(Series { points: rome, color: AMBER, thickness: 1.6, max_gap: 0.3 });
+                series.push(Series { points: rome, color: ROME_COLOR, thickness: 2.0, max_gap: 0.3 });
             }
             let last = oulu.last().copied().unwrap_or((0.0, 0.0));
-            series.push(Series { points: oulu, color: CYAN, thickness: 2.0, max_gap: 0.3 });
+            series.push(Series { points: oulu, color: OULU_COLOR, thickness: 2.0, max_gap: 0.3 });
             scaled(charts::plot(
                 872.0,
                 220.0,
                 Axis::linear(0.0, 30.0, xticks),
                 Axis::linear(lo, hi, ticks),
                 series,
-                vec![Marker { x: last.0, y: last.1, color: CYAN, label: format!("Oulu {} %", it_signed(last.1, 1)) }],
+                vec![Marker { x: last.0, y: last.1, color: OULU_COLOR, label: format!("Oulu {} %", it_signed(last.1, 1)) }],
                 true,
             ))
         };
@@ -1094,8 +1157,8 @@ impl Dashboard {
                 .orientation(Orientation::Horizontal)
                 .spacing(16.0)
                 .children((
-                    legend_item(CYAN, "Oulu · % rispetto al minimo solare 2009"),
-                    legend_item(AMBER, "Roma · % rispetto al minimo solare 2020"),
+                    legend_item(OULU_COLOR, "Oulu · % rispetto al minimo solare 2009"),
+                    legend_item(ROME_COLOR, "Roma · % rispetto al minimo solare 2020"),
                 )),
             body,
             TextBlock::new()
@@ -1317,11 +1380,11 @@ impl Dashboard {
             ),
             Axis::log(0.018, 12.0, ticks),
             vec![
-                Series { points: curve(RC_POLAR), color: Color::rgb(96, 115, 140), thickness: 1.2, max_gap: 1.0 },
-                Series { points: curve(RC_EQUATOR), color: Color::rgb(71, 85, 105), thickness: 1.2, max_gap: 1.0 },
+                Series { points: curve(RC_POLAR), color: POLAR_COLOR, thickness: 1.6, max_gap: 1.0 },
+                Series { points: curve(RC_EQUATOR), color: EQUATOR_COLOR, thickness: 1.6, max_gap: 1.0 },
                 Series {
                     points: vec![(0.0, ground), (40.0, ground)],
-                    color: Color::rgb(51, 65, 85),
+                    color: GROUND_COLOR,
                     thickness: 1.0,
                     max_gap: 100.0,
                 },
@@ -1338,9 +1401,9 @@ impl Dashboard {
                 .spacing(16.0)
                 .children((
                     legend_item(ROSE, place.name),
-                    legend_item(Color::rgb(96, 115, 140), "polare (0,8 GV, in alto)"),
-                    legend_item(Color::rgb(71, 85, 105), "equatoriale (14 GV, in basso)"),
-                    legend_item(Color::rgb(51, 65, 85), "dose a casa, al suolo"),
+                    legend_item(POLAR_COLOR, "polare (0,8 GV, in alto)"),
+                    legend_item(EQUATOR_COLOR, "equatoriale (14 GV, in basso)"),
+                    legend_item(GROUND_COLOR, "dose a casa, al suolo"),
                 )),
             chart,
             TextBlock::new()
@@ -1969,8 +2032,8 @@ pub(crate) fn legend_item(color: Color, label: &str) -> View {
         .spacing(6.0)
         .vertical_alignment(VerticalAlignment::Center)
         .children((
-            Rectangle::new().width(14.0).height(3.0).fill(color).radius_x(1.5).radius_y(1.5),
-            TextBlock::new().text(label.to_string()).font_size(10.0).foreground(MUTED),
+            Rectangle::new().width(20.0).height(4.0).fill(color).radius_x(2.0).radius_y(2.0),
+            TextBlock::new().text(label.to_string()).font_size(10.5).font_weight(FontWeight::SEMI_BOLD).foreground(color),
         ))
 }
 

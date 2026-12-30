@@ -21,6 +21,8 @@ pub struct Data {
     pub kp_blocks: Vec<KpBlock>,
     pub xray: Vec<(i64, f64)>,
     pub protons: Vec<(i64, f64)>,
+    pub protons50: Vec<(i64, f64)>,
+    pub protons100: Vec<(i64, f64)>,
     pub dst: Vec<(i64, f64)>,
     pub f107: Vec<(i64, f64)>,
     pub wind: Vec<(i64, f64)>,
@@ -85,6 +87,50 @@ pub fn min_between(series: &[(i64, f64)], from: i64, to: i64) -> Option<f64> {
         .filter(|p| p.0 >= from && p.0 < to)
         .map(|p| p.1)
         .fold(None, |acc, v| Some(acc.map_or(v, |a: f64| a.min(v))))
+}
+
+/// Medie di mezz'ora calcolate sugli stessi minuti UTC di entrambe le stazioni.
+/// Un intervallo incompleto o con meno di 20 minuti comuni viene escluso.
+pub fn paired_half_hours(oulu: &[(i64, f64)], rome: &[(i64, f64)], from: i64, to: i64) -> Vec<(i64, f64, f64)> {
+    let (mut i, mut j) = (0, 0);
+    let mut bins: Vec<(i64, f64, f64, usize)> = Vec::new();
+    while i < oulu.len() && j < rome.len() {
+        let (ot, ov) = oulu[i];
+        let (rt, rv) = rome[j];
+        match ot.cmp(&rt) {
+            std::cmp::Ordering::Less => i += 1,
+            std::cmp::Ordering::Greater => j += 1,
+            std::cmp::Ordering::Equal => {
+                i += 1;
+                j += 1;
+                let start = ot.div_euclid(1800) * 1800;
+                if start < from || start + 1800 > to || !ov.is_finite() || !rv.is_finite() { continue; }
+                match bins.last_mut() {
+                    Some(b) if b.0 == start => { b.1 += ov; b.2 += rv; b.3 += 1; }
+                    _ => bins.push((start, ov, rv, 1)),
+                }
+            }
+        }
+    }
+    bins.into_iter().filter(|b| b.3 >= 20).map(|(start, o, r, n)| (start + 900, o / n as f64, r / n as f64)).collect()
+}
+
+/// Correlazione descrittiva di Pearson tra le medie sincronizzate; almeno
+/// 12 coppie e varianza non nulla in entrambe le serie.
+pub fn paired_correlation(bins: &[(i64, f64, f64)]) -> Option<f64> {
+    if bins.len() < 12 { return None; }
+    let n = bins.len() as f64;
+    let mx = bins.iter().map(|b| b.1).sum::<f64>() / n;
+    let my = bins.iter().map(|b| b.2).sum::<f64>() / n;
+    let (mut xx, mut yy, mut xy) = (0.0, 0.0, 0.0);
+    for &(_, x, y) in bins {
+        let (dx, dy) = (x - mx, y - my);
+        xx += dx * dx;
+        yy += dy * dy;
+        xy += dx * dy;
+    }
+    let denom = (xx * yy).sqrt();
+    (denom > 1e-12 && denom.is_finite()).then(|| (xy / denom).clamp(-1.0, 1.0))
 }
 
 /// Media degli ultimi `secs` secondi della serie (rispetto al suo ultimo punto),
@@ -158,7 +204,11 @@ impl Data {
                 (Feed::Kp, Payload::Series(s)) => merge(&mut self.kp, s, 6 * HOUR),
                 (Feed::KpForecast, Payload::KpForecast(b)) => self.kp_blocks = b,
                 (Feed::Xray, Payload::Series(s)) => self.xray = s,
-                (Feed::Protons, Payload::Series(s)) => self.protons = s,
+                (Feed::Protons, Payload::Protons { p10, p50, p100 }) => {
+                    self.protons = p10;
+                    self.protons50 = p50;
+                    self.protons100 = p100;
+                }
                 (Feed::Dst, Payload::Series(s)) => self.dst = s,
                 (Feed::F107, Payload::Series(s)) => self.f107 = s,
                 (Feed::Wind, Payload::Pair(speed, density)) => {
@@ -339,6 +389,24 @@ impl Data {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paired_bins_exclude_gaps_and_incomplete_windows() {
+        let oulu: Vec<_> = (0..90).map(|i| (i * 60, 2.0)).collect();
+        let rome: Vec<_> = (0..90).filter(|i| *i < 30 || *i >= 50).map(|i| (i * 60, -1.0)).collect();
+        let result = paired_half_hours(&oulu, &rome, 0, 5400);
+        assert_eq!(result, vec![(900, 2.0, -1.0), (4500, 2.0, -1.0)]);
+        assert_eq!(paired_half_hours(&oulu, &rome, 1, 5399), vec![]);
+    }
+
+    #[test]
+    fn paired_correlation_detects_opposite_and_constant_series() {
+        let mut bins: Vec<_> = (0..12).map(|i| (i * 1800, i as f64, -(i as f64))).collect();
+        assert!((paired_correlation(&bins).unwrap() + 1.0).abs() < 1e-10);
+        assert_eq!(paired_correlation(&bins[..11]), None);
+        for b in &mut bins { b.2 = 1.0; }
+        assert_eq!(paired_correlation(&bins), None);
+    }
 
     #[test]
     fn merge_incrementale() {

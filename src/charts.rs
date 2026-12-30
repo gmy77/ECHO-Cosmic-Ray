@@ -3,7 +3,7 @@
 use windows_reactor::*;
 
 pub const GRID: Color = Color::rgb(27, 39, 51);
-pub const LABEL: Color = Color::rgb(100, 116, 139);
+pub const LABEL: Color = Color::rgb(166, 181, 200);
 
 pub struct Axis {
     pub min: f64,

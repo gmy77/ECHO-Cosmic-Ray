@@ -136,6 +136,7 @@ pub struct SpaceAlert {
 #[derive(Clone, Debug)]
 pub enum Payload {
     Nmdb(Vec<(i64, f64)>),
+    Protons { p10: Vec<(i64, f64)>, p50: Vec<(i64, f64)>, p100: Vec<(i64, f64)> },
     Month { oulu: Vec<(i64, f64)>, rome: Vec<(i64, f64)> },
     Series(Vec<(i64, f64)>),
     Pair(Vec<(i64, f64)>, Vec<(i64, f64)>),
@@ -526,9 +527,14 @@ fn fetch_one(req: Request) -> Result<Payload, String> {
             Ok(Payload::Series(nonempty(s.into_iter().filter(|p| p.1 > 0.0).collect())?))
         }
         Feed::Protons => {
-            let v = json("/json/goes/primary/integral-protons-6-hour.json")?;
-            let s = series_where(&v, "flux", |r| energy_is(r, ">=10 MeV"));
-            Ok(Payload::Series(nonempty(s.into_iter().filter(|p| p.1 > 0.0).collect())?))
+            let v = json("/json/goes/primary/integral-protons-1-day.json")?;
+            let channel = |energy| series_where(&v, "flux", |r| energy_is(r, energy))
+                .into_iter().filter(|p| p.1 > 0.0).collect::<Vec<_>>();
+            Ok(Payload::Protons {
+                p10: nonempty(channel(">=10 MeV"))?,
+                p50: channel(">=50 MeV"),
+                p100: channel(">=100 MeV"),
+            })
         }
         Feed::Dst => Ok(Payload::Series(nonempty(series_where(
             &json("/products/kyoto-dst.json")?,

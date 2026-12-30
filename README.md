@@ -11,11 +11,27 @@ atlas of historical GLE and Forbush events. Rust + WinUI.*
 
 ![Rust](https://img.shields.io/badge/Rust-2021-orange)
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)
-![Versione](https://img.shields.io/badge/versione-0.3.0-blue)
+![Versione](https://img.shields.io/badge/versione-0.4.2-blue)
 ![Licenza](https://img.shields.io/badge/licenza-MIT-3DA639)
 ![Dati](https://img.shields.io/badge/dati-NMDB%20·%20NOAA%20·%20SILSO-2ea44f)
 
 ![Dashboard](docs/dashboard.png)
+
+## Novità della versione 0.4.2
+
+| Versione | Modifiche |
+|---|---|
+| **0.4.2** | Grafico del differenziale Oulu − Roma, scarto in punti percentuali, correlazione di Pearson e copertura delle medie sincronizzate. |
+| 0.4.1 | Colori coerenti per le stazioni, legende e assi più leggibili, palette migliorata per dose e Atlante, statistiche GCR delle 24 ore e versione visibile nell'intestazione. |
+| 0.4.0 | Nuova pagina Origine delle particelle, confronto temporale di protoni GOES e neutroni NMDB, tre soglie energetiche e spiegazione dei fenomeni SEP, GLE e Forbush. |
+
+La serie differenziale confronta le variazioni percentuali di ciascuna stazione
+rispetto al proprio riferimento. Ogni intervallo UTC di 30 minuti richiede
+almeno 20 minuti di dati coincidenti. Un valore positivo indica una variazione
+maggiore a Oulu, uno negativo a Roma; non misura una differenza assoluta di
+flusso. La correlazione è calcolata solo con almeno 12 intervalli validi e
+varianza non nulla in entrambe le serie: è un indicatore descrittivo, non una
+prova di causalità. I riferimenti provvisori sono segnalati nell'interfaccia.
 
 ## Perché esiste
 
@@ -31,6 +47,9 @@ orologio.
 
 - **Oulu e Roma al minuto**, con la variazione rispetto al minimo solare e alle
   ultime 24 ore; 30 giorni di medie orarie a confronto.
+- **Differenziale Oulu − Roma**: variazione normalizzata in punti percentuali,
+  medie sincrone su intervalli UTC di 30 minuti con almeno 20 campioni comuni,
+  correlazione descrittiva e copertura degli intervalli.
 - **Meteo spaziale**: Kp stimato e previsione a 3 giorni, X-ray GOES, protoni
   ≥10 MeV, vento solare, densità, Bz/Bt, Dst, F10.7, scale NOAA R/S/G e ultimi
   bollettini SWPC.
@@ -42,9 +61,24 @@ orologio.
   brillamenti R, cali di Forbush, possibili GLE, Bz fortemente negativo.
 - **Storico orario in CSV** apribile con Excel (separatore `;`, virgola decimale).
 
+## Origine delle particelle
+
+La pagina dedicata confronta le ultime 24 ore su un asse temporale comune:
+
+- **SEP / GOES**: flussi integrali di protoni ≥10, ≥50 e ≥100 MeV in pfu,
+  con ultimo dato, orario UTC e massimo osservato nella finestra.
+- **GCR / NMDB**: conteggi/s di Oulu e Roma e andamento percentuale rispetto
+  ai rispettivi minimi solari (medie di cinque minuti, buchi non interpolati).
+  Oulu è sempre ciano, Roma sempre ambra: gli ultimi valori, gli estremi
+  delle 24 ore e il numero di intervalli validi sono evidenziati per stazione.
+- **Interpretazione**: confronto visivo di possibili GLE e cali di Forbush.
+  Il flusso GOES contiene anche un fondo e i neutron monitor possono rispondere
+  a particelle solari molto energetiche: non si tratta di una separazione
+  univoca per origine, né di percentuali sul totale.
+
 ## L'atlante dei raggi cosmici
 
-Una seconda pagina dedicata alla rete mondiale dei neutron monitor: **42 stazioni
+Una pagina dedicata alla rete mondiale dei neutron monitor: **42 stazioni
 NMDB**, con coordinate, quota e rigidità di taglio.
 
 ![Atlante](docs/atlante-mappa.png)
@@ -75,10 +109,10 @@ NMDB**, con coordinate, quota e rigidità di taglio.
 L'eseguibile è autosufficiente: mappa, loghi, eventi storici e istantanea della
 rete sono incorporati. Non serve installare nulla.
 
-1. scarica `ECHO-Cosmic-Ray-0.3.0.zip` dalle release (o prendi
-   `dist\Radiazione Cosmica.exe` dal repository);
-2. aprilo. Al primo avvio la dashboard scarica i dati; senza rete mostra quello
-   che ha già dentro.
+1. scarica un pacchetto pubblicato nella sezione [Releases](https://github.com/gmy77/ECHO-Cosmic-Ray/releases), oppure compila il sorgente della versione corrente seguendo le istruzioni di build;
+2. avvia l'eseguibile. Al primo avvio la dashboard scarica i dati; senza rete
+   mostra quello che ha già dentro. Le build e i backup locali in `dist/` non
+   sono versionati nel repository.
 
 I dati raccolti finiscono in `%APPDATA%\ECHO Cosmic Ray\` (pulsante **Cartella
 dati** in fondo alla finestra):
@@ -107,6 +141,7 @@ cosmic-ray-dashboard/
 │  ├─ main.rs        # componente, pagine, messaggi, ciclo di aggiornamento
 │  ├─ api.rs         # fonti, cadenze, download in parallelo, parsing
 │  ├─ state.rs       # serie unite, modulazione, Forbush, GLE
+│  ├─ origins.rs     # confronto SEP/GCR, grafici e statistiche per stazione
 │  ├─ alerts.rs      # eventi con isteresi, notifiche, storico CSV
 │  ├─ charts.rs      # grafici della dashboard
 │  ├─ model.rs       # modello fisico, località, scale NOAA, mappa
@@ -139,7 +174,7 @@ Scelte tecniche che valgono la pena di essere dette:
 | NMDB | medie orarie 30 giorni | 1 h |
 | NMDB | rete completa per l'atlante | 30 min |
 | NOAA SWPC | Kp, vento solare, IMF | 2 min |
-| NOAA SWPC | X-ray GOES, protoni | 3–5 min |
+| NOAA SWPC | X-ray GOES, protoni ≥10/50/100 MeV (24 h) | 3–5 min |
 | NOAA SWPC | scale, bollettini, Dst, F10.7 | 10 min – 6 h |
 | SILSO | macchie solari mensili | incluso negli asset |
 

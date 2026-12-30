@@ -898,7 +898,7 @@ impl AtlasState {
                 .orientation(Orientation::Horizontal)
                 .spacing(16.0)
                 .children((
-                    legend_item(crate::CYAN, "Oulu · variazione % (scala sinistra)"),
+                    legend_item(crate::OULU_COLOR, "Oulu · variazione % (scala sinistra)"),
                     legend_item(Color::rgb(190, 145, 60), "macchie solari · numero mensile (scala destra)"),
                 )),
             scaled(

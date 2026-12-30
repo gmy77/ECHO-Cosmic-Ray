@@ -458,15 +458,15 @@ pub fn event_color(index: usize) -> (u8, u8, u8) {
     const GLE: [(u8, u8, u8); 4] = [
         (251, 191, 36),
         (244, 114, 182),
-        (248, 113, 113),
-        (253, 224, 71),
+        (255, 75, 75),
+        (255, 244, 150),
     ];
     const FORBUSH: [(u8, u8, u8); 5] = [
-        (56, 189, 248),
-        (94, 234, 212),
-        (129, 140, 248),
+        (77, 139, 255),
+        (52, 211, 153),
+        (181, 145, 255),
         (34, 211, 238),
-        (45, 212, 191),
+        (198, 215, 232),
     ];
     let gle_count = GLE.len();
     if index < gle_count {
@@ -530,7 +530,7 @@ pub fn events_bmp(curves: &[crate::atlas::EventCurve]) -> Vec<u8> {
     for (index, curve) in curves.iter().enumerate() {
         let x = left + slot * index as f64;
         canvas.rect(x as i32, legend_y + 3, 10, 4, event_color(index));
-        canvas.text(x as i32 + 14, legend_y, &curve.short, 2, (186, 200, 214));
+        canvas.text(x as i32 + 14, legend_y, &curve.short, 2, event_color(index));
     }
     canvas.to_bmp()
 }
