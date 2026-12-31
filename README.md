@@ -23,7 +23,9 @@ atlas of historical GLE and Forbush events. Rust + WinUI.*
 Il sito statico (`index.html`, `web/`) rende accessibili senza installazione i
 conteggi NMDB di Oulu e Roma, i protoni GOES e Kp NOAA, le serie storiche
 NMDA con gli allineamenti distinti e il protocollo GCR/SEP-01. I grafici
-si aggiornano autonomamente ogni cinque minuti; fonti non disponibili e campioni
+si aggiornano autonomamente ogni cinque minuti. Il selettore luna/sole applica
+il tema scuro o chiaro anche ai grafici e salva la preferenza nel browser;
+fonti non disponibili e campioni
 mancanti sono indicati senza sostituire i dati con simulazioni. I valori NMDB
 sono medie a 5 minuti con almeno tre campioni validi; schede = ultimo dato grezzo.
 Il sito non replica tutte le funzioni del programma desktop e non calcola una

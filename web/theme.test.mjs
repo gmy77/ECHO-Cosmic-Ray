@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {initTheme} from './theme.mjs';
+const button=()=>({attrs:{},setAttribute(k,v){this.attrs[k]=v;},addEventListener(k,v){this[k]=v;}});
+const dark=button(),light=button(),meta=button(),root={dataset:{}};
+const document={documentElement:root,getElementById:id=>id==='darkTheme'?dark:light,querySelector:()=>meta};
+let value='light',last;
+const storage={getItem:()=>value,setItem:(key,v)=>{assert.equal(key,'echo-theme');value=v;}};
+initTheme({document,storage,onChange:theme=>{last=theme;}});
+assert.equal(root.dataset.theme,'light');assert.equal(light.attrs['aria-pressed'],'true');assert.equal(meta.attrs.content,'#ffffff');
+dark.click();assert.equal(value,'dark');assert.equal(last,'dark');assert.equal(dark.attrs['aria-pressed'],'true');assert.equal(light.attrs['aria-pressed'],'false');
+light.click();assert.equal(value,'light');assert.equal(last,'light');
+initTheme({document,storage:{getItem(){throw Error('disabled')},setItem(){throw Error('disabled')}}});dark.click();assert.equal(root.dataset.theme,'dark');
+console.log('OK: tema chiaro/scuro, persistenza, accessibilità e storage disabilitato');
