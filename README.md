@@ -17,6 +17,20 @@ atlas of historical GLE and Forbush events. Rust + WinUI.*
 
 ![Dashboard](docs/dashboard.png)
 
+## Osservatorio web pubblico
+
+[**ECHO Cosmic Ray online**](https://gmy77.github.io/ECHO-Cosmic-Ray/) (GitHub Pages).
+Il sito statico (`index.html`, `web/`) rende accessibili senza installazione i
+conteggi NMDB di Oulu e Roma, i protoni GOES e Kp NOAA, le serie storiche
+NMDA con gli allineamenti distinti e il protocollo GCR/SEP-01. I grafici
+si aggiornano autonomamente ogni cinque minuti; fonti non disponibili e campioni
+mancanti sono indicati senza sostituire i dati con simulazioni. I valori NMDB
+sono medie a 5 minuti con almeno tre campioni validi; schede = ultimo dato grezzo.
+Il sito non replica tutte le funzioni del programma desktop e non calcola una
+separazione quantitativa SEP/GCR. È destinato a divulgazione e ricerca non commerciale.
+Per avvio locale: `python -m http.server 8000` nella radice; test dei parser e
+allineamenti storici: `node web/test.mjs`.
+
 ## Novità della versione 0.4.3
 
 | Versione | Modifiche |
