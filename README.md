@@ -11,17 +11,18 @@ atlas of historical GLE and Forbush events. Rust + WinUI.*
 
 ![Rust](https://img.shields.io/badge/Rust-2021-orange)
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)
-![Versione](https://img.shields.io/badge/versione-0.4.2-blue)
+![Versione](https://img.shields.io/badge/versione-0.4.3-blue)
 ![Licenza](https://img.shields.io/badge/licenza-MIT-3DA639)
 ![Dati](https://img.shields.io/badge/dati-NMDB%20·%20NOAA%20·%20SILSO-2ea44f)
 
 ![Dashboard](docs/dashboard.png)
 
-## Novità della versione 0.4.2
+## Novità della versione 0.4.3
 
 | Versione | Modifiche |
 |---|---|
-| **0.4.2** | Grafico del differenziale Oulu − Roma, scarto in punti percentuali, correlazione di Pearson e copertura delle medie sincronizzate. |
+| **0.4.3** | Atlante: GLE allineati all’insorgenza UTC NMDB, Forbush al minimo negativo osservato; riferimenti distinti per maggio 2024 e buchi non interpolati. |
+| 0.4.2 | Grafico del differenziale Oulu − Roma, scarto in punti percentuali, correlazione di Pearson e copertura delle medie sincronizzate. |
 | 0.4.1 | Colori coerenti per le stazioni, legende e assi più leggibili, palette migliorata per dose e Atlante, statistiche GCR delle 24 ore e versione visibile nell'intestazione. |
 | 0.4.0 | Nuova pagina Origine delle particelle, confronto temporale di protoni GOES e neutroni NMDB, tre soglie energetiche e spiegazione dei fenomeni SEP, GLE e Forbush. |
 
@@ -96,13 +97,38 @@ NMDB**, con coordinate, quota e rigidità di taglio.
   `Δ% = a − γ·ln(Rc)`. Nei GLE la risposta crolla alle alte rigidità (γ grande);
   nei Forbush resta piatta.
 - **Eventi a confronto**: i nove eventi sovrapposti come mediana della rete e
-  allineati al picco. I GLE sono picchi stretti, i Forbush depressioni larghe.
+  allineati a riferimenti differenti: inizio GLE UTC dal [catalogo NMDB](https://www.nmdb.eu/nest/gle_list.php) e minimo negativo della mediana osservata per i Forbush.
+  La base per stazione resta quella delle prime sei ore della finestra; t = 0
+  non significa variazione zero. L’asse mostra ±24 ore dal riferimento.
+  Per maggio 2024 le due viste condividono intenzionalmente lo stesso asset:
+  minimo FD **11 maggio 00:00 UTC** (mediana della rete nell’asset a 10 minuti: circa −11,21%), inizio GLE74
+  **11 maggio 01:50 UTC** (catalogo NMDB, preliminare), 110 minuti dopo.
+  Il GLE si sovrappone al recupero del Forbush: la mediana della rete non è
+  una separazione quantitativa SEP/GCR. Riferimento scientifico:
+  [Unusual Forbush Decreases and Geomagnetic Storms (2024)](https://doi.org/10.3390/atmos15091033).
 - **Piccoli multipli**: una curva per stazione, ordinate per rigidità di taglio
   crescente; un clic evidenzia la stazione sulla mappa.
 - **Ciclo solare dal 1964**: variazione mensile di Oulu contro il numero di
   macchie solari SILSO.
 
 ![Confronto eventi e ciclo solare](docs/atlante-confronto.png)
+
+## Ricerca sperimentale — ECHO GCR/SEP-01
+
+Obiettivo: stimare il fondo galattico durante un GLE e analizzare il residuo
+nei neutron monitor, senza confondere il recupero di un Forbush con un aumento
+solare. **Il modello del fondo non deve utilizzare i campioni dell'aumento GLE
+né il flusso GOES dell'evento per essere costruito o selezionato.**
+
+Il [protocollo scientifico GCR/SEP-01](docs/GCR-SEP-01.md) descrive le ipotesi
+concorrenti, i modelli candidati, la separazione temporale dei dati, il confronto
+indipendente con GOES e stazioni a diversa rigidità, l'incertezza predittiva e i
+criteri di validazione falsificabili. Il caso pilota è maggio 2024.
+
+**Stato:** allineamento temporale dell'Atlante implementato nella 0.4.3;
+separazione quantitativa SEP/GCR, acquisizione storica GOES, stima del fondo e
+validazione statistica sono ancora sperimentali (OPEN). Non sono funzionalità
+operative della 0.4.3 e non costituiscono risultati scientifici già verificati.
 
 ## Installazione
 

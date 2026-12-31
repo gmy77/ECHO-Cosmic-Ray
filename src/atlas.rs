@@ -159,6 +159,8 @@ pub struct Event {
     #[allow(dead_code)]
     pub id: &'static str,
     pub kind: EventKind,
+    /// Inizio GLE UTC dal catalogo NMDB; None per i Forbush.
+    pub onset_utc: Option<i64>,
     pub label: &'static str,
     pub date: &'static str,
     pub blurb: &'static str,
@@ -169,6 +171,7 @@ pub const EVENTS: &[Event] = &[
     Event {
         id: "gle66",
         kind: EventKind::Gle,
+        onset_utc: Some(1_067_463_000), // 2003-10-29 21:30 UTC: https://www.nmdb.eu/nest/gle_list.php
         label: "GLE 66 · Halloween",
         date: "29 ottobre 2003",
         blurb: "La sequenza di brillamenti e tempeste del 28-30 ottobre 2003: il GLE più intenso e meglio osservato dell'era moderna. Gli aumenti al suolo arrivano a decine di punti percentuali alle stazioni polari, mentre a rigidità alta non si vede quasi nulla.",
@@ -177,6 +180,7 @@ pub const EVENTS: &[Event] = &[
     Event {
         id: "gle69",
         kind: EventKind::Gle,
+        onset_utc: Some(1_106_203_860), // 2005-01-20 06:51 UTC: https://www.nmdb.eu/nest/gle_list.php
         label: "GLE 69 · gennaio 2005",
         date: "20 gennaio 2005",
         blurb: "Il brillamento X7 del 20 gennaio 2005 accelera protoni fino a GeV. Le stazioni polari vedono un aumento improvviso, quelle a rigidità alta quasi nulla: è il taglio geomagnetico in azione.",
@@ -185,6 +189,7 @@ pub const EVENTS: &[Event] = &[
     Event {
         id: "gle71",
         kind: EventKind::Gle,
+        onset_utc: Some(1_337_218_980), // 2012-05-17 01:43 UTC: https://www.nmdb.eu/nest/gle_list.php
         label: "GLE 71 · maggio 2012",
         date: "17 maggio 2012",
         blurb: "Un GLE che arriva mentre è già in corso una tempesta geomagnetica: il campo è disturbato e la risposta delle stazioni è irregolare, con aumenti e cali che convivono sulla stessa mappa.",
@@ -193,14 +198,16 @@ pub const EVENTS: &[Event] = &[
     Event {
         id: "gle74",
         kind: EventKind::Gle,
+        onset_utc: Some(1_715_392_200), // 2024-05-11 01:50, preliminare UTC: https://www.nmdb.eu/nest/gle_list.php
         label: "GLE 74 · maggio 2024",
         date: "11 maggio 2024",
-        blurb: "Il GLE della grande tempesta G5 del maggio 2024, osservato dalla rete attuale: è l'evento più recente e quello con più stazioni simultanee.",
+        blurb: "Il GLE della tempesta G5 del maggio 2024, sovrapposto alla fase di recupero della depressione Forbush. Il riferimento NMDB dell'inizio è preliminare: 11 maggio, 01:50 UTC.",
         bytes: include_bytes!("../assets/atlas/events/event_may2024.bin"),
     },
     Event {
         id: "fd1991",
         kind: EventKind::Forbush,
+        onset_utc: None,
         label: "Forbush · giugno 1991",
         date: "12 giugno 1991",
         blurb: "Uno dei cali di Forbush più profondi registrati: oltre il 20 % in alcune stazioni. La depressione si propaga dal polo verso l'equatore in poche ore. Nel 1991 la rete era molto più piccola di oggi: i punti colorati sono soltanto otto, e questo fa parte della storia.",
@@ -209,6 +216,7 @@ pub const EVENTS: &[Event] = &[
     Event {
         id: "fd2003",
         kind: EventKind::Forbush,
+        onset_utc: None,
         label: "Forbush · novembre 2003",
         date: "20 novembre 2003",
         blurb: "Il calo del 20 novembre 2003 segue la grande tempesta di Halloween: la mappa mostra quanto la depressione sia globale e quanto dipenda dalla rigidità di taglio.",
@@ -217,6 +225,7 @@ pub const EVENTS: &[Event] = &[
     Event {
         id: "fd2015",
         kind: EventKind::Forbush,
+        onset_utc: None,
         label: "Forbush · giugno 2015",
         date: "22 giugno 2015",
         blurb: "Un calo di Forbush da tempesta geomagnetica moderata, utile per seguire la propagazione senza gli effetti estremi dei grandi eventi.",
@@ -225,6 +234,7 @@ pub const EVENTS: &[Event] = &[
     Event {
         id: "fd2024",
         kind: EventKind::Forbush,
+        onset_utc: None,
         label: "Forbush · maggio 2024",
         date: "10 maggio 2024",
         blurb: "La depressione che accompagna la tempesta G5 del maggio 2024, vista dalla rete completa: prima il calo, poi il GLE del giorno dopo.",
@@ -233,6 +243,7 @@ pub const EVENTS: &[Event] = &[
     Event {
         id: "fd2023",
         kind: EventKind::Forbush,
+        onset_utc: None,
         label: "Forbush · aprile 2023",
         date: "23 aprile 2023",
         blurb: "Il calo di Forbush più profondo del ciclo solare 25: la tempesta geomagnetica G4 spazza via una parte dei raggi cosmici e la rete attuale la vede tutta insieme, dal polo all'equatore.",
@@ -374,55 +385,72 @@ pub fn load_live() -> Option<Dataset> {
 // Confronto fra eventi
 // ---------------------------------------------------------------------------
 
-/// Curva mediana della rete per un evento, allineata al picco.
+/// Curva osservata della rete, allineata a un riferimento fisico distinto per tipo.
 pub struct EventCurve {
-    /// Etichetta corta per la legenda, per esempio `GLE66` o `FD91`.
+    /// Indice in EVENTS, per mantenere il colore anche se una curva manca.
+    pub event_index: usize,
     pub short: String,
     pub gle: bool,
-    /// Coppie (ore rispetto al picco, variazione mediana in %).
+    /// Istante UTC di riferimento: onset di catalogo GLE o minimo osservato FD.
+    pub anchor_utc: i64,
+    pub sample_hours: f64,
+    /// Coppie (ore dal riferimento, variazione della rete in %).
     pub points: Vec<(f64, f64)>,
 }
 
-/// Per ogni evento la mediana della rete, in ore rispetto al massimo |Δ|.
-///
-/// Serve a vedere a colpo d'occhio la differenza di forma: i GLE sono picchi
-/// stretti e asimmetrici, i cali di Forbush depressioni larghe e simmetriche.
+fn network_medians(dataset: &Dataset) -> Vec<f64> {
+    (0..dataset.steps).map(|step| {
+        let mut values: Vec<f64> = (0..dataset.ncol())
+            .filter_map(|column| dataset.pct_at(step, column))
+            .collect();
+        if values.is_empty() {
+            return f64::NAN;
+        }
+        values.sort_by(|a, b| a.total_cmp(b));
+        // Mantiene lo stesso aggregatore delle versioni precedenti.
+        values[values.len() / 2]
+    }).collect()
+}
+
+fn event_anchor(event: &Event, dataset: &Dataset, median: &[f64]) -> Option<i64> {
+    if dataset.steps == 0 || dataset.step <= 0 {
+        return None;
+    }
+    match event.kind {
+        EventKind::Gle => {
+            let onset = event.onset_utc?;
+            (dataset.t0 <= onset && onset <= dataset.step_time(dataset.steps - 1))
+                .then_some(onset)
+        }
+        EventKind::Forbush => median.iter().enumerate()
+            .filter(|(_, value)| value.is_finite() && **value < 0.0)
+            .min_by(|a, b| a.1.total_cmp(b.1))
+            .map(|(step, _)| dataset.step_time(step)),
+    }
+}
+
+/// GLE: t=0 all'inizio catalogato da NMDB, anche fra due campioni.
+/// Forbush: t=0 al minimo negativo della mediana nella finestra osservata.
+/// La base per stazione resta la mediana delle prime sei ore; nessuna
+/// sottrazione artificiale del fondo GCR, nessuna interpolazione dei buchi.
 pub fn event_curves() -> Vec<EventCurve> {
     let mut out = Vec::new();
-    for event in EVENTS {
-        let Some(dataset) = load_event(event) else {
-            continue;
-        };
-        let mut median = Vec::with_capacity(dataset.steps);
-        for step in 0..dataset.steps {
-            let mut values: Vec<f64> = (0..dataset.ncol())
-                .filter_map(|column| dataset.pct_at(step, column))
-                .collect();
-            if values.is_empty() {
-                median.push(f64::NAN);
-                continue;
-            }
-            values.sort_by(|a, b| a.total_cmp(b));
-            median.push(values[values.len() / 2]);
-        }
-        let peak = median
-            .iter()
-            .enumerate()
+    for (event_index, event) in EVENTS.iter().enumerate() {
+        let Some(dataset) = load_event(event) else { continue; };
+        let median = network_medians(&dataset);
+        let Some(anchor_utc) = event_anchor(event, &dataset, &median) else { continue; };
+        let points: Vec<_> = median.iter().enumerate()
             .filter(|(_, value)| value.is_finite())
-            .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
-            .map(|(step, _)| step)
-            .unwrap_or(0);
-        let hours = dataset.step as f64 / 3600.0;
-        let points = median
-            .iter()
-            .enumerate()
-            .filter(|(_, value)| value.is_finite())
-            .map(|(step, value)| ((step as f64 - peak as f64) * hours, *value))
+            .map(|(step, value)| ((dataset.step_time(step) - anchor_utc) as f64 / 3600.0, *value))
             .filter(|(hour, _)| hour.abs() <= 24.0)
             .collect();
+        if points.is_empty() { continue; }
         out.push(EventCurve {
+            event_index,
             short: short_name(event),
             gle: matches!(event.kind, EventKind::Gle),
+            anchor_utc,
+            sample_hours: dataset.step as f64 / 3600.0,
             points,
         });
     }
@@ -573,20 +601,54 @@ mod tests {
     }
 
     #[test]
-    fn curva_degli_eventi_allineata_al_picco() {
+    fn curve_allineate_per_fenomeno() {
         let curves = event_curves();
         assert_eq!(curves.len(), EVENTS.len());
         for curve in &curves {
-            assert!(!curve.points.is_empty(), "{}", curve.short);
-            assert!(curve.short.starts_with("GLE") || curve.short.starts_with("FD"),
-                    "{}", curve.short);
-            let peak = curve
-                .points
-                .iter()
-                .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
-                .expect("punto di picco");
-            assert!(peak.0.abs() <= 1.6, "{}: picco a {:.2} h", curve.short, peak.0);
+            let event = &EVENTS[curve.event_index];
+            let dataset = load_event(event).unwrap();
+            let median = network_medians(&dataset);
+            assert!(!curve.points.is_empty());
+            if curve.gle {
+                assert_eq!(Some(curve.anchor_utc), event.onset_utc);
+                assert!(curve.points.iter().any(|(h, _)| *h < 0.0));
+                assert!(curve.points.iter().any(|(h, _)| *h > 0.0));
+            } else {
+                let min = median.iter().copied().filter(|v| v.is_finite())
+                    .min_by(f64::total_cmp).unwrap();
+                assert!(min < 0.0);
+                assert!(curve.points.contains(&(0.0, min)), "{}", curve.short);
+            }
         }
+    }
+
+    #[test]
+    fn maggio_2024_stessi_dati_riferimenti_distinti() {
+        let gle = EVENTS.iter().find(|e| e.id == "gle74").unwrap();
+        let fd = EVENTS.iter().find(|e| e.id == "fd2024").unwrap();
+        assert_eq!(gle.bytes, fd.bytes);
+        let curves = event_curves();
+        let gle = curves.iter().find(|c| c.short == "GLE74").unwrap();
+        let fd = curves.iter().find(|c| c.short == "FD24").unwrap();
+        assert_eq!(gle.anchor_utc, 1_715_392_200); // 01:50 UTC catalogo NMDB
+        assert_eq!(fd.anchor_utc, 1_715_385_600); // 00:00 UTC minimo asset
+        assert_eq!(gle.anchor_utc - fd.anchor_utc, 110 * 60);
+        assert_ne!(gle.points, fd.points);
+        // A parità di istante UTC i valori non sono modificati.
+        let shift = (gle.anchor_utc - fd.anchor_utc) as f64 / 3600.0;
+        for (h, v) in &gle.points {
+            if let Some((_, other)) = fd.points.iter().find(|(t, _)| (t - h - shift).abs() < 1e-8) {
+                assert_eq!(v, other);
+            }
+        }
+    }
+
+    #[test]
+    fn nessun_riferimento_fd_se_mancano_depressioni() {
+        let event = EVENTS.iter().find(|e| e.id == "fd2024").unwrap();
+        let dataset = load_event(event).unwrap();
+        assert!(event_anchor(event, &dataset, &[f64::NAN, 1.0, 0.0]).is_none());
+        assert_eq!(event_anchor(event, &dataset, &[25.0, -2.0, -1.0]), Some(dataset.step_time(1)));
     }
 
     #[test]

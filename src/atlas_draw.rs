@@ -476,9 +476,7 @@ pub fn event_color(index: usize) -> (u8, u8, u8) {
     }
 }
 
-/// Tutti gli eventi sovrapposti: mediana della rete contro ore dal picco.
-/// I GLE sono picchi stretti, i Forbush depressioni larghe: la differenza di
-/// forma è il punto del grafico.
+/// Tutti gli eventi sovrapposti: ore dall’inizio GLE o dal minimo Forbush.
 pub fn events_bmp(curves: &[crate::atlas::EventCurve]) -> Vec<u8> {
     let mut max = 1.0_f64;
     for curve in curves {
@@ -510,13 +508,15 @@ pub fn events_bmp(curves: &[crate::atlas::EventCurve]) -> Vec<u8> {
         canvas.text_centered(x, bottom as i32 + 7, &format!("{hour:+.0}"), 2, label);
     }
 
-    for (index, curve) in curves.iter().enumerate() {
-        let color = event_color(index);
+    for curve in curves {
+        let color = event_color(curve.event_index);
         let mut previous: Option<(f64, f64)> = None;
         for (hour, value) in &curve.points {
             let point = (x_of(*hour), y_of(*value));
             if let Some((px, py)) = previous {
-                canvas.line(px, py, point.0, point.1, color, 1.6);
+                if point.0 - px <= (right - left) * curve.sample_hours / (2.0 * EVENTS_HOURS) * 1.01 {
+                    canvas.line(px, py, point.0, point.1, color, 1.6);
+                }
             }
             previous = Some(point);
         }
@@ -529,8 +529,8 @@ pub fn events_bmp(curves: &[crate::atlas::EventCurve]) -> Vec<u8> {
     let legend_y = (EVENTS_H as f64 - 26.0) as i32;
     for (index, curve) in curves.iter().enumerate() {
         let x = left + slot * index as f64;
-        canvas.rect(x as i32, legend_y + 3, 10, 4, event_color(index));
-        canvas.text(x as i32 + 14, legend_y, &curve.short, 2, event_color(index));
+        canvas.rect(x as i32, legend_y + 3, 10, 4, event_color(curve.event_index));
+        canvas.text(x as i32 + 14, legend_y, &curve.short, 2, event_color(curve.event_index));
     }
     canvas.to_bmp()
 }

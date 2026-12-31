@@ -441,7 +441,16 @@ impl AtlasState {
 
         let blurb = match self.source {
             0 => "La rete intera, ora per ora: è la stessa mappa che si aggiorna ogni mezz'ora dal servizio NMDB. Trascina il cursore per ripercorrere la settimana; premi Riproduci per vederla scorrere.".to_string(),
-            index => EVENTS[index - 1].blurb.to_string(),
+            index => {
+                let event = &EVENTS[index - 1];
+                let reference = self.curves.iter().find(|c| c.event_index == index - 1);
+                match reference {
+                    Some(curve) => format!("{} | t = 0: {} UTC ({})", event.blurb,
+                        api::iso_minute(curve.anchor_utc),
+                        if curve.gle { "inizio GLE NMDB" } else { "minimo Forbush osservato" }),
+                    None => event.blurb.to_string(),
+                }
+            },
         };
 
         Border::new()
@@ -748,7 +757,7 @@ impl AtlasState {
         card(
             "EVENTI A CONFRONTO · GLE E CALI DI FORBUSH",
             crate::ROSE,
-            "I nove eventi dell'atlante sovrapposti, ognuno come mediana della rete e allineato al proprio picco. In ambra e rosa i GLE: picchi stretti, salita rapida, discesa più lenta. In azzurro e verde i cali di Forbush: depressioni larghe e quasi simmetriche, che durano un giorno o più. La forma racconta il fenomeno meglio di qualunque numero: i due tipi di evento non sono la stessa curva con il segno cambiato.",
+            "Le curve mostrano la mediana della rete rispetto alla base delle prime sei ore. Per i GLE (colori caldi) t = 0 è l’inizio catalogato da NMDB, per i Forbush (colori freddi) è il minimo negativo osservato nella finestra. I riferimenti non sono equivalenti: servono a confrontare sviluppo e recupero dei due fenomeni. Il GLE può essere sovrapposto a una depressione GCR e restare sotto zero; non è una misura separata del flusso solare.",
             self.events_body(),
             help.contains("atl-events"),
             callbacks.help_events.clone(),
@@ -758,6 +767,14 @@ impl AtlasState {
     fn events_body(&self) -> View {
         let gle_count = self.curves.iter().filter(|curve| curve.gle).count();
         let forbush_count = self.curves.len() - gle_count;
+        let may = self.curves.iter().find(|c| c.short == "GLE74")
+            .zip(self.curves.iter().find(|c| c.short == "FD24"))
+            .map(|(gle, fd)| {
+                let minutes = (gle.anchor_utc - fd.anchor_utc) / 60;
+                format!("Maggio 2024 · stesso asset NMDB: minimo FD {} UTC; inizio GLE {} UTC (preliminare). Scarto: {:+} min (GLE − FD).", api::iso_minute(fd.anchor_utc), api::iso_minute(gle.anchor_utc), minutes)
+            }).unwrap_or_default();
+        let clipped = self.curves.iter().flat_map(|c| c.points.iter()).any(|(_, v)| v.abs() > 40.0);
+        let scale_note = if clipped { " Scala grafica limitata a ±40%: gli estremi oltre soglia sono tagliati." } else { "" };
         StackPanel::new().spacing(6.0).children((
             scaled(
                 Image::new()
@@ -765,9 +782,14 @@ impl AtlasState {
                     .stretch(Stretch::Fill),
             ),
             TextBlock::new()
-                .text(format!("{gle_count} GLE e {forbush_count} cali di Forbush. Le curve sono mediane della rete, non di una singola stazione: servono a confrontare le forme, non le ampiezze assolute. Gli eventi del 1991 e del 2003 hanno meno stazioni, quindi una mediana più fragile."))
+                .text(format!("{gle_count} GLE e {forbush_count} Forbush · ore dal riferimento (0 = inizio GLE / minimo FD). La base e i dati restano invariati; la copertura di stazioni varia nel tempo.{scale_note}"))
                 .font_size(10.5)
                 .foreground(crate::MUTED)
+                .text_wrapping(TextWrapping::Wrap),
+            TextBlock::new()
+                .text(may)
+                .font_size(11.0)
+                .foreground(crate::SOFT)
                 .text_wrapping(TextWrapping::Wrap),
         ))
     }
